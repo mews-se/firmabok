@@ -4,6 +4,29 @@ Alla märkbara ändringar i Firmabok, nyaste först. Versionerna följer
 taggarna i det här repot; varje version publiceras som containerimage på
 `ghcr.io/mews-se/firmabok`.
 
+## 5.2.4 — 2026-12-01
+
+Månadens beroendeuppdateringar från Dependabot och en säkerhetsrättning
+i utvecklingsverktygen.
+
+- cross-spawn uppdateras från 7.0.6 till 7.1.2, som rättar en kritisk
+  sårbarhet (CVE-2026-137199): i Windows kunde ett argument till en
+  batchfil köra andra kommandon. Paketet finns bara i
+  utvecklingsverktygen och Firmabok körs på Linux, så appen berördes
+  inte.
+- npm-gruppen får fjorton uppdateringar. Sju av dem är mindre
+  versionshopp: framer-motion 14.14.0, lucide-react 1.79.0, next-intl
+  4.16.1, react-hook-form 7.92.0, recharts 3.11.1, supabase-js 2.119.2
+  och vitest 5.1.1. Resten är patchversioner, bland dem
+  eslint-config-next 16.4.6, som nu följer next.
+- @hookform/resolvers uppdateras från 6 till 7. Det enda som bryts i 7.0.0
+  är resolvern för typebox, och formulären använder bara zodResolver.
+- eslint uppdateras från 9 till 10. ESLint 9 får inte längre några
+  rättningar, och kontrollen med ESLint i CI går igenom utan fel med
+  10.15.0. Det rör bara utvecklingsverktygen, inte appen.
+- I GitHub Actions uppdateras codeql-action till 4.39.4,
+  docker/login-action till 4.8.0 och cosign-installer till 4.1.3.
+
 ## 5.2.3 — 2026-11-18
 
 Beroendeuppdateringar och en rättning i skanningen av containerimagen.

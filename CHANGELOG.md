@@ -4,6 +4,16 @@ Alla märkbara ändringar i Firmabok, nyaste först. Versionerna följer
 taggarna i det här repot; varje version publiceras som containerimage på
 `ghcr.io/mews-se/firmabok`.
 
+## 5.2.5 — 2026-12-07
+
+En säkerhetsrättning i utvecklingsverktygen.
+
+- minimatch uppdateras från 11.0.9 till 11.0.10, som rättar en sårbarhet
+  med låg allvarlighetsgrad (GHSA-3924-r96c-gp9w): en nyckel `__proto__`
+  i inställningarna till ett anrop kunde ändra hur senare anrop med samma
+  mönster matchade. Paketet används bara av eslint och följer inte med i
+  containerimagen, så appen berördes inte.
+
 ## 5.2.4 — 2026-12-01
 
 Månadens beroendeuppdateringar från Dependabot och en säkerhetsrättning

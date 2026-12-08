@@ -364,6 +364,17 @@ function resolveMcpDocumentMimeType(fileName: string, requestedMimeType: unknown
   return mimeType
 }
 
+/**
+ * file_name of the document_attachments row embedded on an inbox item.
+ * invoice_inbox_items.document_id points at one document, so PostgREST
+ * returns the embed as an object, not an array. Both shapes are read so a
+ * schema change cannot silently null it again.
+ */
+function embeddedDocumentFileName(embed: unknown): string | null {
+  const attachment = (Array.isArray(embed) ? embed[0] : embed) as { file_name?: string | null } | null | undefined
+  return attachment?.file_name ?? null
+}
+
 interface DocumentInboxResult {
   document_id: string
   inbox_item_id: string
@@ -7249,7 +7260,7 @@ export const tools: McpTool[] = [
           status: item.status,
           source: item.source,
           created_at: item.created_at,
-          file_name: item.document_attachments?.[0]?.file_name ?? null,
+          file_name: embeddedDocumentFileName(item.document_attachments),
           vendor_name: vendorName,
           amount,
           invoice_date: invoiceDate,

@@ -24,7 +24,9 @@ function makeInboxItem(overrides: Record<string, unknown> = {}) {
     email_from: null,
     email_subject: null,
     error_message: null,
-    document_attachments: [],
+    // PostgREST embeds the one document an inbox item points at as an object
+    // (many-to-one), or null when there is none.
+    document_attachments: null,
     ...overrides,
   }
 }
@@ -79,13 +81,16 @@ describe('gnubok_list_inbox_items', () => {
   })
 
   it('joins the document and returns its file_name on each list row', async () => {
+    // The embed is an object: invoice_inbox_items.document_id is many-to-one.
+    // Reading it as an array gave every row file_name null while a mock of
+    // the wrong shape passed.
     const { supabase, enqueue, findCall } = createQueuedMockSupabase()
     enqueue({
       data: [
         makeInboxItem({
           id: 'inbox-1',
           created_at: '2026-07-31T12:00:00Z',
-          document_attachments: [{ file_name: 'dooer-export-2026-07.pdf' }],
+          document_attachments: { file_name: 'dooer-export-2026-07.pdf' },
         }),
         makeInboxItem({
           id: 'inbox-2',

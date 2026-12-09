@@ -4,6 +4,24 @@ Alla märkbara ändringar i Firmabok, nyaste först. Versionerna följer
 taggarna i det här repot; varje version publiceras som containerimage på
 `ghcr.io/mews-se/firmabok`.
 
+## 5.2.6 — 2026-12-09
+
+Två rättningar efter rapporter från en installation på x86.
+
+- nginx i självhostningen får större buffertar för headrar. PostgREST
+  skickar tillbaka hela frågan i headern `Content-Location`, och
+  rapporterna hämtar verifikationsrader för 100 verifikationer åt gången.
+  Med nginx standardbuffert, en minnessida (4 kB på x86), gav det 502.
+  Inloggade sidor kunde slå i samma gräns. Buffertarna ligger nu på
+  servernivå och gäller /, /auth/v1 och /rest/v1. nginx läser
+  inställningarna bara när den startar, så efter uppdateringen behöver
+  den startas om en gång:
+  `cd ~/firmabok && sudo docker compose restart proxy`.
+- MCP-verktyget list_inbox_items gav alltid null som file_name, eftersom
+  det kopplade dokumentet lästes som en lista fast PostgREST skickar ett
+  objekt. Rättningen kommer från erp-mafia/accounted och läser båda
+  formerna.
+
 ## 5.2.5 — 2026-12-07
 
 En säkerhetsrättning i utvecklingsverktygen.

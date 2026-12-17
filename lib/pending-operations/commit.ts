@@ -2710,6 +2710,19 @@ async function commitCreditSupplierInvoice(
   if (fetchError || !original) return { error: 'Supplier invoice not found', status: 404 }
   if (original.status === 'credited') return { error: 'Fakturan har redan krediterats', status: 409 }
 
+  // Same refusal as the web: under kontantmetoden a part-paid, never-booked
+  // invoice has only its paid shares in the ledger.
+  if (original.status === 'partially_paid' && !original.registration_journal_entry_id) {
+    const { data: methodSettings } = await supabase
+      .from('company_settings')
+      .select('accounting_method')
+      .eq('company_id', companyId)
+      .single()
+    if (methodSettings?.accounting_method === 'cash') {
+      return { error: getErrorEntry('SI_CREDIT_CASH_PARTIALLY_PAID')!.message_sv, status: 409 }
+    }
+  }
+
   const { data: arrivalNum } = await supabase.rpc('get_next_arrival_number', { p_company_id: companyId })
 
   const { data: creditNote, error: creditError } = await supabase

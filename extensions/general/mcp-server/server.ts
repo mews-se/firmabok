@@ -9139,10 +9139,20 @@ export const tools: McpTool[] = [
 
       const { data: inv } = await supabase
         .from('supplier_invoices')
-        .select('id, supplier_invoice_number, total, currency, status, supplier:suppliers(name)')
+        .select('id, supplier_invoice_number, total, currency, status, registration_journal_entry_id, supplier:suppliers(name)')
         .eq('id', id).eq('company_id', companyId).single()
       if (!inv) throw new Error('Supplier invoice not found')
       if (inv.status === 'credited') throw new Error('Fakturan har redan krediterats')
+      if (inv.status === 'partially_paid' && !inv.registration_journal_entry_id) {
+        const { data: methodSettings } = await supabase
+          .from('company_settings')
+          .select('accounting_method')
+          .eq('company_id', companyId)
+          .single()
+        if (methodSettings?.accounting_method === 'cash') {
+          throw new Error(getErrorEntry('SI_CREDIT_CASH_PARTIALLY_PAID')!.message_sv)
+        }
+      }
 
       return stagePendingOperation(supabase, companyId, userId, 'credit_supplier_invoice',
         `Kreditera leverantörsfaktura ${inv.supplier_invoice_number}`,

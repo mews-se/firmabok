@@ -98,6 +98,7 @@ import { runDateMatchesDayOfMonth } from '@/lib/invoices/recurring-run-date'
 import { UpdateInvoiceParamsSchema } from '@/lib/pending-operations/schemas/update-invoice'
 import { isEditableInvoiceDraft } from '@/lib/invoices/is-editable-draft'
 import { creditNoteNeedsJournalEntry } from '@/lib/invoices/issue-credit-note'
+import { CREDIT_NOTES_SELECT, hasActiveCreditNote } from '@/lib/invoices/credit-note-guard'
 import {
   ensureCompanyDimensions,
   fetchDimensionRegistry,
@@ -142,7 +143,7 @@ import {
   findMatchingVouchersForSupplierInvoice,
   validateVoucherForSupplierInvoiceLink,
 } from '@/lib/invoices/supplier-voucher-matching'
-import { findFiscalPeriod, reverseEntry, validateBalance } from '@/lib/bookkeeping/engine'
+import { findFiscalPeriod, getSwedishLocalDate, reverseEntry, validateBalance } from '@/lib/bookkeeping/engine'
 import { closePeriod, lockPeriod, resolvePeriodStatusForDate, type PeriodStatusForDate } from '@/lib/core/bookkeeping/period-service'
 import { validateYearEndReadiness, previewYearEndClosing } from '@/lib/core/bookkeeping/year-end-service'
 import { generateSIEExport } from '@/lib/reports/sie-export'
@@ -4540,17 +4541,21 @@ export const tools: McpTool[] = [
 
       const { data: invoice, error: invoiceError } = await supabase
         .from('invoices')
-        .select('*, customer:customers(*)')
+        .select(`*, customer:customers(*), ${CREDIT_NOTES_SELECT}`)
         .eq('id', invoiceId)
         .eq('company_id', companyId)
         .single()
 
       if (invoiceError || !invoice) throw new Error('Invoice not found')
+      if (invoice.credited_invoice_id) throw new Error('Kreditfakturor kan inte markeras som betalda.')
       if (invoice.status !== 'sent' && invoice.status !== 'overdue') {
         throw new Error('Invoice can only be marked as paid when status is "sent" or "overdue"')
       }
+      if (hasActiveCreditNote(invoice)) {
+        throw new Error(getErrorEntry('INVOICE_PAID_CREDIT_NOTE_EXISTS')!.message_sv)
+      }
 
-      const paymentDate = (args.payment_date as string) || new Date().toISOString().split('T')[0]
+      const paymentDate = (args.payment_date as string) || getSwedishLocalDate()
 
       return stagePendingOperation(supabase, companyId, userId, 'mark_invoice_paid',
         `Betald: ${invoice.invoice_number} ${invoice.customer?.name || ''} ${invoice.total} ${invoice.currency}`,
@@ -4564,7 +4569,7 @@ export const tools: McpTool[] = [
         },
         actor,
         {
-          description: 'Once approved, the payment is booked (15xx → 19xx). Use gnubok_get_ar_ledger to confirm the customer balance reflects it.',
+          description: 'Once approved, the payment is booked against the bank account (19xx). Use gnubok_get_ar_ledger to confirm the customer balance reflects it.',
           tool: 'gnubok_get_ar_ledger',
         },
         { dateForPeriodCheck: paymentDate },

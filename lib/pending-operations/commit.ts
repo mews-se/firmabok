@@ -52,6 +52,7 @@ import {
   createSupplierInvoiceRegistrationEntry,
 } from '@/lib/bookkeeping/supplier-invoice-entries'
 import { linkInvoiceToVoucher } from '@/lib/invoices/voucher-matching'
+import { CREDIT_NOTES_SELECT, hasActiveCreditNote } from '@/lib/invoices/credit-note-guard'
 import { settleInvoicePayment } from '@/lib/invoices/settle-invoice-payment'
 import { linkSupplierInvoiceToVoucher } from '@/lib/invoices/supplier-voucher-matching'
 import { creditNoteNeedsJournalEntry, getOriginalVoucherRef } from '@/lib/invoices/issue-credit-note'
@@ -1687,11 +1688,11 @@ async function commitMarkInvoicePaid(
   params: Record<string, unknown>
 ): Promise<ExecutorResult> {
   const invoiceId = params.invoice_id as string
-  const paymentDate = (params.payment_date as string) || new Date().toISOString().split('T')[0]
+  const paymentDate = (params.payment_date as string) || getSwedishLocalDate()
 
   const { data: invoice, error: invoiceError } = await supabase
     .from('invoices')
-    .select('*, customer:customers(*), items:invoice_items(*)')
+    .select(`*, customer:customers(*), items:invoice_items(*), ${CREDIT_NOTES_SELECT}`)
     .eq('id', invoiceId)
     .eq('company_id', companyId)
     .single()
@@ -1702,6 +1703,9 @@ async function commitMarkInvoicePaid(
   }
   if (invoice.status !== 'sent' && invoice.status !== 'overdue') {
     return { error: 'Invoice can only be marked as paid when status is "sent" or "overdue"', status: 409 }
+  }
+  if (hasActiveCreditNote(invoice)) {
+    return { error: getErrorEntry('INVOICE_PAID_CREDIT_NOTE_EXISTS')!.message_sv, status: 409 }
   }
 
   const { data: settings } = await supabase

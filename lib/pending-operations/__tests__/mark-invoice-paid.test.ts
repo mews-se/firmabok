@@ -111,6 +111,37 @@ describe('commitPendingOperation: mark_invoice_paid state + invoice.paid', () =>
     expect(mockCreateCashEntry).not.toHaveBeenCalled()
   })
 
+  it('refuses an invoice that has a draft credit note, like the dashboard route', async () => {
+    const { supabase, enqueue, findCalls } = createQueuedMockSupabase()
+    enqueue({ data: { id: 'op-1' }, error: null }) // CAS claim
+    enqueue({
+      data: {
+        id: 'inv-1',
+        invoice_number: '2026001',
+        status: 'sent',
+        total: 525,
+        remaining_amount: 525,
+        paid_amount: null,
+        document_type: 'invoice',
+        journal_entry_id: null,
+        credit_notes: [{ id: 'cn-1', status: 'draft', creation_complete: true }],
+        customer: { name: 'Test AB' },
+      },
+      error: null,
+    }) // invoice fetch
+    enqueue({ data: null, error: null }) // dispatcher pending_operations update
+
+    const op = makePendingOp({ params: { invoice_id: 'inv-1', payment_date: '2026-03-30' } })
+    const result = await commitPendingOperation(supabase as never, 'user-1', 'company-1', op)
+
+    expect(result.status).toBe('rejected')
+    expect(result.http_status).toBe(409)
+    expect(result.error).toMatch(/kreditfaktura/)
+    expect(findCalls('invoices', 'select')[0]?.[0]).toContain('credit_notes:invoices!credited_invoice_id')
+    expect(mockCreatePaymentEntry).not.toHaveBeenCalled()
+    expect(mockCreateCashEntry).not.toHaveBeenCalled()
+  })
+
   it('zeroes remaining_amount and emits invoice.paid on full payment (issue #825)', async () => {
     const { supabase, enqueue, findCalls } = createQueuedMockSupabase()
     enqueue({ data: { id: 'op-1' }, error: null }) // CAS claim

@@ -680,6 +680,13 @@ const INVOICE: Record<string, StructuredErrorEntry> = {
     message_sv: 'Fakturan kan inte markeras som betald i nuvarande status.',
     message_en: 'Invoice is not in a payable status.',
   },
+  INVOICE_PAID_CREDIT_NOTE_EXISTS: {
+    httpStatus: 409,
+    message_sv:
+      'Fakturan har en kreditfaktura, även om den bara är ett utkast, och kan därför inte markeras som betald. Makulera kreditfakturan först om betalningen ska registreras.',
+    message_en:
+      'The invoice has a credit note, even if only a draft, so it cannot be marked as paid. Cancel the credit note first if the payment is to be registered.',
+  },
   INVOICE_PAID_LINES_UNBALANCED: {
     httpStatus: 400,
     message_sv: 'Verifikationsraderna är inte balanserade (debet ≠ kredit).',

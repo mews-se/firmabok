@@ -3,6 +3,7 @@ import { MarkInvoicePaidSchema } from '@/lib/api/schemas'
 import { ensureInitialized } from '@/lib/init'
 import { withRouteContext } from '@/lib/api/with-route-context'
 import { errorResponse, errorResponseFromCode } from '@/lib/errors/get-structured-error'
+import { CREDIT_NOTES_SELECT, hasActiveCreditNote } from '@/lib/invoices/credit-note-guard'
 import { settleInvoicePayment } from '@/lib/invoices/settle-invoice-payment'
 import { roundOre } from '@/lib/money'
 import type { EntityType, Invoice } from '@/types'
@@ -29,7 +30,7 @@ export const POST = withRouteContext(
 
     const { data: invoice, error: invoiceError } = await supabase
       .from('invoices')
-      .select('*, customer:customers(*), items:invoice_items(*), credit_notes:invoices!credited_invoice_id(id, status, creation_complete)')
+      .select(`*, customer:customers(*), items:invoice_items(*), ${CREDIT_NOTES_SELECT}`)
       .eq('id', id)
       .eq('company_id', companyId)
       .single()
@@ -45,13 +46,7 @@ export const POST = withRouteContext(
       })
     }
 
-    const activeCreditNotes = ((invoice as { credit_notes?: Array<{
-      status: string
-      creation_complete?: boolean
-    }> }).credit_notes ?? []).filter(
-      (creditNote) => creditNote.status !== 'cancelled' && creditNote.creation_complete !== false,
-    )
-    if (activeCreditNotes.length > 0) {
+    if (hasActiveCreditNote(invoice)) {
       return errorResponseFromCode('INVOICE_PAID_NOT_PAYABLE', opLog, {
         requestId,
         details: { reason: 'active_credit_note' },

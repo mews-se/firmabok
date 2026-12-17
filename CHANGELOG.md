@@ -4,6 +4,40 @@ Alla märkbara ändringar i Firmabok, nyaste först. Versionerna följer
 taggarna i det här repot; varje version publiceras som containerimage på
 `ghcr.io/mews-se/firmabok`.
 
+## 5.3.0 — 2026-12-18
+
+MCP-verktygen för betalningar bokför nu som webben. Inga
+databasmigrationer; `.env` och volymerna lämnas orörda.
+
+Nytt:
+
+- gnubok_mark_invoice_as_paid tar ett valfritt belopp, `amount`, och
+  bokför samma rader som betalningsdialogen föreslår. Ett mindre belopp än
+  det som återstår blir en delbetalning, och under kontantmetoden bokför
+  den sin andel av intäkt och moms. Betalar kunden 1 kr eller mer för
+  mycket bokförs överskottet under kontantmetoden som förskott från kund
+  på 2420; under faktureringsmetoden nekas det. Delvis betalda fakturor
+  går också att markera som betalda. Fakturor i utländsk valuta och med
+  ROT/RUT-avdrag tar inget belopp och bokförs som förut med hela det
+  återstående beloppet.
+
+Rättat:
+
+- Utan belopp bokförde MCP alltid fakturans exakta belopp på 1930, även
+  när kunden hade betalat det avrundade "Att betala". Betalningen avrundas
+  nu som i dialogen och skillnaden bokförs på 3740.
+- MCP kunde markera en faktura som betald fast den hade en kreditfaktura,
+  även ett utkast. Det nekas nu som i webben.
+- Utan `payment_date` tog MCP dagens datum enligt UTC, alltså gårdagens
+  strax efter midnatt. Nu används dagens datum i Sverige.
+- gnubok_credit_supplier_invoice vände hela kostnaden och momsen för en
+  delbetald leverantörsfaktura under kontantmetoden, där bara de betalda
+  delarna är bokförda. Krediteringen nekas nu som i webben.
+- Ett förslag som nekades först när det godkändes stod som Avvisad under
+  Granskning → Historik, som om du själv hade avvisat det. Det står nu som
+  Misslyckades, med felet på raden under.
+- docs/mcp-kanda-begransningar.md beskriver det som återstår.
+
 ## 5.2.6 — 2026-12-09
 
 Två rättningar efter rapporter från en installation på x86.

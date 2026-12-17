@@ -33,6 +33,18 @@ vi.mock('@/lib/bookkeeping/invoice-entries', async () => {
   }
 })
 
+const mockCreateJournalEntry = vi.fn()
+vi.mock('@/lib/bookkeeping/engine', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/bookkeeping/engine')>(
+    '@/lib/bookkeeping/engine',
+  )
+  return {
+    ...actual,
+    createJournalEntry: (...args: unknown[]) => mockCreateJournalEntry(...args),
+    findFiscalPeriod: () => Promise.resolve('fp-1'),
+  }
+})
+
 // the dashboard route, for the parity tests below
 let routeSupabase: unknown
 vi.mock('@/lib/supabase/server', () => ({
@@ -51,6 +63,7 @@ vi.mock('@/lib/auth/require-write', () => ({
 
 import { commitPendingOperation } from '../commit'
 import { POST as markPaidRoute } from '@/app/api/invoices/[id]/mark-paid/route'
+import { proposeInvoicePayment } from '@/lib/invoices/payment-proposal'
 
 function makePendingOp(overrides: Partial<PendingOperation>): PendingOperation {
   return {
@@ -79,6 +92,7 @@ beforeEach(() => {
   eventBus.clear()
   mockCreatePaymentEntry.mockResolvedValue({ id: 'je-1' })
   mockCreateCashEntry.mockResolvedValue({ id: 'je-1' })
+  mockCreateJournalEntry.mockResolvedValue({ id: 'je-1' })
 })
 
 describe('commitPendingOperation: mark_invoice_paid state + invoice.paid', () => {
@@ -202,10 +216,95 @@ describe('commitPendingOperation: mark_invoice_paid state + invoice.paid', () =>
     })
   })
 
-  // No partial-payment counterpart here: this executor always settles the full
-  // remaining balance (no custom amount param), so newStatus is always 'paid'.
-  // The partial case is pinned on the surfaces that can produce it, e.g.
-  // lib/invoices/__tests__/settle-invoice-payment.test.ts.
+})
+
+describe('commitPendingOperation: mark_invoice_paid books the dialog lines', () => {
+  // 1 234,56 kr under kontantmetoden, never booked: the PDF says 1 235.
+  function oreInvoice(overrides: Record<string, unknown> = {}) {
+    return makeInvoice({
+      id: 'inv-ore',
+      status: 'sent',
+      subtotal: 987.65,
+      vat_amount: 246.91,
+      total: 1234.56,
+      remaining_amount: 1234.56,
+      paid_amount: 0,
+      journal_entry_id: null,
+      customer: makeCustomer({ name: 'Kund AB' }),
+      ...overrides,
+    } as Partial<ReturnType<typeof makeInvoice>>)
+  }
+
+  async function approve(invoice: unknown, params: Record<string, unknown>) {
+    const queued = createQueuedMockSupabase()
+    queued.enqueue({ data: { id: 'op-1' }, error: null }) // CAS claim
+    queued.enqueue({ data: invoice, error: null })
+    queued.enqueue({ data: { accounting_method: 'cash', entity_type: 'enskild_firma' }, error: null })
+    queued.enqueue({ data: { id: 'ip-1' }, error: null }) // payment row
+    queued.enqueue({ data: [{ id: 'inv-ore' }], error: null }) // invoice CAS update
+    queued.enqueue({ data: null, error: null }) // dispatcher pending_operations update
+    const op = makePendingOp({ params: { invoice_id: 'inv-ore', payment_date: '2027-03-20', ...params } })
+    const result = await commitPendingOperation(queued.supabase as never, 'user-1', 'company-1', op)
+    return { result, queued }
+  }
+
+  function bookedLines() {
+    return (mockCreateJournalEntry.mock.calls[0]?.[3] as { lines: Array<Record<string, unknown>> }).lines
+  }
+
+  it('settles at the rounded Att betala with the residual on 3740', async () => {
+    const { result } = await approve(oreInvoice(), {})
+
+    expect(result.status).toBe('committed')
+    expect(result.data).toMatchObject({ status: 'paid', remaining_amount: 0 })
+    expect(mockCreateCashEntry).not.toHaveBeenCalled()
+    expect(bookedLines()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ account_number: '1930', debit_amount: 1235 }),
+        expect.objectContaining({ account_number: '3740', credit_amount: 0.44 }),
+      ]),
+    )
+  })
+
+  it('registers a partial payment with its share of revenue and moms', async () => {
+    const { result, queued } = await approve(oreInvoice(), { amount: 500 })
+
+    expect(result.status).toBe('committed')
+    expect(result.data).toMatchObject({ status: 'partially_paid', remaining_amount: 734.56 })
+    expect(bookedLines()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ account_number: '1930', debit_amount: 500 })]),
+    )
+    expect(queued.findCalls('invoice_payments', 'insert')[0]?.[0]).toMatchObject({ amount: 500 })
+  })
+
+  it('takes the rest of a partially paid invoice', async () => {
+    const { result } = await approve(
+      oreInvoice({ status: 'partially_paid', paid_amount: 500, remaining_amount: 734.56 }),
+      {},
+    )
+
+    expect(result.status).toBe('committed')
+    expect(result.data).toMatchObject({ status: 'paid', remaining_amount: 0 })
+    expect(bookedLines()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ account_number: '1930', debit_amount: 734.56 })]),
+    )
+  })
+
+  it('refuses an amount on a foreign-currency invoice', async () => {
+    const { supabase, enqueue } = createQueuedMockSupabase()
+    enqueue({ data: { id: 'op-1' }, error: null }) // CAS claim
+    enqueue({ data: oreInvoice({ currency: 'EUR', exchange_rate: 11.2 }), error: null })
+    enqueue({ data: { accounting_method: 'cash', entity_type: 'enskild_firma' }, error: null })
+    enqueue({ data: null, error: null }) // dispatcher pending_operations update
+
+    const op = makePendingOp({ params: { invoice_id: 'inv-ore', payment_date: '2027-03-20', amount: 500 } })
+    const result = await commitPendingOperation(supabase as never, 'user-1', 'company-1', op)
+
+    expect(result).toMatchObject({ status: 'failed', http_status: 400 })
+    expect(result.error).toMatch(/svenska kronor/)
+    expect(mockCreateJournalEntry).not.toHaveBeenCalled()
+    expect(mockCreateCashEntry).not.toHaveBeenCalled()
+  })
 })
 
 describe('commitPendingOperation: mark_invoice_paid failures', () => {
@@ -292,10 +391,14 @@ describe('commitPendingOperation: mark_invoice_paid failures', () => {
   })
 })
 
-describe('mark-paid parity: MCP executor and dashboard route', () => {
+describe('mark-paid parity: MCP executor and the payment dialog', () => {
   const customer = makeCustomer({ name: 'Kund AB' })
 
-  async function settleBothWays(invoice: ReturnType<typeof makeInvoice>, accountingMethod: string) {
+  async function settleBothWays(
+    invoice: ReturnType<typeof makeInvoice>,
+    accountingMethod: string,
+    amount?: number,
+  ) {
     const queued = createQueuedMockSupabase()
     queued.supabase.auth.getUser.mockResolvedValue({ data: { user: { id: 'user-1', email: 'a@b.se' } } })
     routeSupabase = queued.supabase
@@ -307,24 +410,29 @@ describe('mark-paid parity: MCP executor and dashboard route', () => {
     queued.enqueue({ data: { id: 'ip-mcp' }, error: null }) // payment row
     queued.enqueue({ data: [{ id: invoice.id }], error: null }) // invoice CAS update
     queued.enqueue({ data: null, error: null }) // dispatcher pending_operations update
-    const op = makePendingOp({ params: { invoice_id: invoice.id, payment_date: '2027-03-20' } })
+    const op = makePendingOp({
+      params: { invoice_id: invoice.id, payment_date: '2027-03-20', ...(amount === undefined ? {} : { amount }) },
+    })
     const mcp = await commitPendingOperation(queued.supabase as never, 'user-1', 'company-1', op)
 
+    // what the dialog posts: its proposal for the same amount
+    const proposal = proposeInvoicePayment({ invoice, accountingMethod, entityType: 'enskild_firma', amount })
+    if (!proposal.ok) throw new Error(proposal.code)
     queued.enqueue({ data: invoice, error: null })
     queued.enqueue({ data: settings, error: null })
     queued.enqueue({ data: { id: 'ip-web' }, error: null }) // payment row
     queued.enqueue({ data: [{ id: invoice.id }], error: null }) // invoice CAS update
     const request = createMockRequest(`/api/invoices/${invoice.id}/mark-paid`, {
       method: 'POST',
-      body: { payment_date: '2027-03-20' },
+      body: { payment_date: '2027-03-20', lines: proposal.lines },
     })
     const web = await markPaidRoute(request, createMockRouteParams({ id: invoice.id }))
 
     return { mcp, web, rows: queued.findCalls('invoice_payments', 'insert').map((args) => args[0]) }
   }
 
-  it('books a kontantmetod invoice with the same cash entry and the same row', async () => {
-    mockCreateCashEntry.mockResolvedValue({ id: 'je-cash' })
+  it('books a kontantmetod invoice with the same entry and the same row', async () => {
+    mockCreateJournalEntry.mockResolvedValue({ id: 'je-cash' })
     const invoice = makeInvoice({
       id: 'inv-cash',
       status: 'sent',
@@ -338,19 +446,25 @@ describe('mark-paid parity: MCP executor and dashboard route', () => {
 
     expect(mcp.status).toBe('committed')
     expect(web.status).toBe(200)
-    expect(mockCreateCashEntry).toHaveBeenCalledTimes(2)
-    expect(mockCreateCashEntry.mock.calls[0]).toEqual(mockCreateCashEntry.mock.calls[1])
-    expect(mockCreateCashEntry.mock.calls[0].slice(1)).toEqual([
-      'company-1', 'user-1', invoice, '2027-03-20', 'enskild_firma', 'Kund AB', undefined,
-    ])
-    expect(mockCreatePaymentEntry).not.toHaveBeenCalled()
+    expect(mockCreateJournalEntry).toHaveBeenCalledTimes(2)
+    expect(mockCreateJournalEntry.mock.calls[0]).toEqual(mockCreateJournalEntry.mock.calls[1])
+    expect(mockCreateJournalEntry.mock.calls[0][3]).toMatchObject({
+      entry_date: '2027-03-20',
+      source_type: 'invoice_cash_payment',
+      lines: [
+        expect.objectContaining({ account_number: '1930', debit_amount: 12500 }),
+        expect.objectContaining({ account_number: '3001', credit_amount: 10000 }),
+        expect.objectContaining({ account_number: '2611', credit_amount: 2500 }),
+      ],
+    })
+    expect(mockCreateCashEntry).not.toHaveBeenCalled()
     expect(rows).toHaveLength(2)
     expect(rows[0]).toEqual(rows[1])
     expect(rows[0]).toMatchObject({ amount: 12500, payment_date: '2027-03-20', journal_entry_id: 'je-cash' })
   })
 
   it('books a faktureringsmetod invoice with the same clearing entry and the same row', async () => {
-    mockCreatePaymentEntry.mockResolvedValue({ id: 'je-clear' })
+    mockCreateJournalEntry.mockResolvedValue({ id: 'je-clear' })
     const invoice = makeInvoice({
       id: 'inv-accrual',
       status: 'overdue',
@@ -364,14 +478,39 @@ describe('mark-paid parity: MCP executor and dashboard route', () => {
 
     expect(mcp.status).toBe('committed')
     expect(web.status).toBe(200)
-    expect(mockCreatePaymentEntry).toHaveBeenCalledTimes(2)
-    expect(mockCreatePaymentEntry.mock.calls[0]).toEqual(mockCreatePaymentEntry.mock.calls[1])
-    expect(mockCreatePaymentEntry.mock.calls[0].slice(1)).toEqual([
-      'company-1', 'user-1', invoice, '2027-03-20', undefined, 'Kund AB', undefined, undefined,
-    ])
-    expect(mockCreateCashEntry).not.toHaveBeenCalled()
+    expect(mockCreateJournalEntry).toHaveBeenCalledTimes(2)
+    expect(mockCreateJournalEntry.mock.calls[0]).toEqual(mockCreateJournalEntry.mock.calls[1])
+    expect(mockCreateJournalEntry.mock.calls[0][3]).toMatchObject({
+      source_type: 'invoice_paid',
+      lines: [
+        expect.objectContaining({ account_number: '1930', debit_amount: 12500 }),
+        expect.objectContaining({ account_number: '1510', credit_amount: 12500 }),
+      ],
+    })
+    expect(mockCreatePaymentEntry).not.toHaveBeenCalled()
     expect(rows).toHaveLength(2)
     expect(rows[0]).toEqual(rows[1])
     expect(rows[0]).toMatchObject({ amount: 12500, journal_entry_id: 'je-clear' })
+  })
+
+  it('books a partial kontantmetod payment the same way', async () => {
+    mockCreateJournalEntry.mockResolvedValue({ id: 'je-part' })
+    const invoice = makeInvoice({
+      id: 'inv-part',
+      status: 'sent',
+      total: 12500,
+      remaining_amount: 12500,
+      journal_entry_id: null,
+      customer,
+    } as Partial<ReturnType<typeof makeInvoice>>)
+
+    const { mcp, web, rows } = await settleBothWays(invoice, 'cash', 5000)
+
+    expect(mcp.status).toBe('committed')
+    expect(mcp.data).toMatchObject({ status: 'partially_paid', remaining_amount: 7500 })
+    expect(web.status).toBe(200)
+    expect(mockCreateJournalEntry.mock.calls[0]).toEqual(mockCreateJournalEntry.mock.calls[1])
+    expect(rows[0]).toEqual(rows[1])
+    expect(rows[0]).toMatchObject({ amount: 5000 })
   })
 })

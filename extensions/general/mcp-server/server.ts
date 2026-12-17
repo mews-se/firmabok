@@ -99,6 +99,7 @@ import { UpdateInvoiceParamsSchema } from '@/lib/pending-operations/schemas/upda
 import { isEditableInvoiceDraft } from '@/lib/invoices/is-editable-draft'
 import { creditNoteNeedsJournalEntry } from '@/lib/invoices/issue-credit-note'
 import { CREDIT_NOTES_SELECT, hasActiveCreditNote } from '@/lib/invoices/credit-note-guard'
+import { proposeInvoicePayment } from '@/lib/invoices/payment-proposal'
 import {
   ensureCompanyDimensions,
   fetchDimensionRegistry,
@@ -4518,13 +4519,18 @@ export const tools: McpTool[] = [
   {
     name: 'gnubok_mark_invoice_as_paid',
     title: 'Mark Invoice as Paid',
-    description: 'Mark an invoice as paid and create the payment journal entry. Stages for approval. Status must be sent or overdue.',
+    description: 'Register a customer payment and book it as the payment dialog does, öresavrundning on 3740 included. amount registers a partial or over payment (SEK, no ROT/RUT). Stages for approval. Status must be sent, overdue or partially paid.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
         invoice_id: { type: 'string', description: 'UUID of the invoice' },
-        payment_date: { type: 'string', description: 'Payment date YYYY-MM-DD (default: today)' },
+        payment_date: { type: 'string', description: 'Payment date YYYY-MM-DD (default: today in Sweden)' },
+        amount: {
+          type: 'number',
+          exclusiveMinimum: 0,
+          description: 'SEK received this time. Omit to settle what is left (the rounded Att betala while unpaid). Less registers a partial payment; 1 kr or more above is booked on 2420 under kontantmetoden and refused otherwise.',
+        },
       },
       required: ['invoice_id'],
     },
@@ -4538,34 +4544,66 @@ export const tools: McpTool[] = [
     async execute(args, companyId, userId, supabase, actor) {
       const invoiceId = args.invoice_id as string
       if (!invoiceId) throw new Error('invoice_id is required')
+      const amount = args.amount === undefined || args.amount === null ? undefined : args.amount
+      if (amount !== undefined && (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0)) {
+        throw new Error('amount must be a positive number')
+      }
 
       const { data: invoice, error: invoiceError } = await supabase
         .from('invoices')
-        .select(`*, customer:customers(*), ${CREDIT_NOTES_SELECT}`)
+        .select(`*, customer:customers(*), items:invoice_items(*), ${CREDIT_NOTES_SELECT}`)
         .eq('id', invoiceId)
         .eq('company_id', companyId)
         .single()
 
       if (invoiceError || !invoice) throw new Error('Invoice not found')
       if (invoice.credited_invoice_id) throw new Error('Kreditfakturor kan inte markeras som betalda.')
-      if (invoice.status !== 'sent' && invoice.status !== 'overdue') {
-        throw new Error('Invoice can only be marked as paid when status is "sent" or "overdue"')
+      if (!['sent', 'overdue', 'partially_paid'].includes(invoice.status)) {
+        throw new Error('Invoice can only be marked as paid when status is "sent", "overdue" or "partially_paid"')
       }
       if (hasActiveCreditNote(invoice)) {
         throw new Error(getErrorEntry('INVOICE_PAID_CREDIT_NOTE_EXISTS')!.message_sv)
       }
 
+      const { data: settings } = await supabase
+        .from('company_settings')
+        .select('accounting_method, entity_type, ore_rounding')
+        .eq('company_id', companyId)
+        .single()
+
+      const proposal = proposeInvoicePayment({
+        invoice,
+        accountingMethod: settings?.accounting_method || 'accrual',
+        entityType: (settings?.entity_type as EntityType) || 'enskild_firma',
+        companyOreRounding: typeof settings?.ore_rounding === 'boolean' ? settings.ore_rounding : undefined,
+        amount: amount === undefined ? undefined : roundOre(amount),
+      })
+      if (!proposal.ok) throw new Error(getErrorEntry(proposal.code)!.message_sv)
+
       const paymentDate = (args.payment_date as string) || getSwedishLocalDate()
+      const partial = proposal.plan?.kind === 'partial'
 
       return stagePendingOperation(supabase, companyId, userId, 'mark_invoice_paid',
-        `Betald: ${invoice.invoice_number} ${invoice.customer?.name || ''} ${invoice.total} ${invoice.currency}`,
-        { invoice_id: invoiceId, payment_date: paymentDate },
+        `${partial ? 'Delbetald' : 'Betald'}: ${invoice.invoice_number} ${invoice.customer?.name || ''} ${proposal.paymentAmount} ${invoice.currency}`,
+        {
+          invoice_id: invoiceId,
+          payment_date: paymentDate,
+          ...(amount === undefined ? {} : { amount: roundOre(amount) }),
+        },
         {
           invoice_number: invoice.invoice_number,
           customer_name: invoice.customer?.name,
           total: invoice.total,
           currency: invoice.currency,
           payment_date: paymentDate,
+          payment_amount: proposal.paymentAmount,
+          ...(proposal.plan
+            ? {
+                payment_kind: proposal.plan.kind,
+                remaining_after_payment: proposal.plan.newRemaining,
+              }
+            : {}),
+          ...(proposal.lines ? { lines: proposal.lines } : {}),
         },
         actor,
         {

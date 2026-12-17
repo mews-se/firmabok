@@ -53,6 +53,7 @@ import {
 } from '@/lib/bookkeeping/supplier-invoice-entries'
 import { linkInvoiceToVoucher } from '@/lib/invoices/voucher-matching'
 import { CREDIT_NOTES_SELECT, hasActiveCreditNote } from '@/lib/invoices/credit-note-guard'
+import { proposeInvoicePayment } from '@/lib/invoices/payment-proposal'
 import { settleInvoicePayment } from '@/lib/invoices/settle-invoice-payment'
 import { linkSupplierInvoiceToVoucher } from '@/lib/invoices/supplier-voucher-matching'
 import { creditNoteNeedsJournalEntry, getOriginalVoucherRef } from '@/lib/invoices/issue-credit-note'
@@ -1701,31 +1702,50 @@ async function commitMarkInvoicePaid(
   if (invoice.credited_invoice_id) {
     return { error: 'Kreditfakturor kan inte markeras som betalda.', status: 409 }
   }
-  if (invoice.status !== 'sent' && invoice.status !== 'overdue') {
-    return { error: 'Invoice can only be marked as paid when status is "sent" or "overdue"', status: 409 }
+  if (!['sent', 'overdue', 'partially_paid'].includes(invoice.status)) {
+    return {
+      error: 'Invoice can only be marked as paid when status is "sent", "overdue" or "partially_paid"',
+      status: 409,
+    }
   }
   if (hasActiveCreditNote(invoice)) {
     return { error: getErrorEntry('INVOICE_PAID_CREDIT_NOTE_EXISTS')!.message_sv, status: 409 }
   }
+  const amount = params.amount === undefined || params.amount === null ? undefined : params.amount
+  if (amount !== undefined && (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0)) {
+    return { error: 'amount must be a positive number', status: 400 }
+  }
 
   const { data: settings } = await supabase
-    .from('company_settings').select('accounting_method, entity_type').eq('company_id', companyId).single()
+    .from('company_settings')
+    .select('accounting_method, entity_type, ore_rounding')
+    .eq('company_id', companyId)
+    .single()
+  const accountingMethod = settings?.accounting_method || 'accrual'
+  const entityType = (settings?.entity_type as EntityType) || 'enskild_firma'
 
-  // Settle the full outstanding balance. Prefer remaining_amount; for legacy rows
-  // where it was never written, derive it from total − paid_amount rather than
-  // falling back to the full total (which would double-count a prior partial
-  // payment and trip the overpayment guard).
-  const inv = invoice as { remaining_amount?: number | null; paid_amount?: number | null }
-  const paymentAmount = inv.remaining_amount ?? (invoice.total - (inv.paid_amount ?? 0))
+  // The lines the payment dialog would propose, recomputed from the invoice as
+  // it stands at approval.
+  const proposal = proposeInvoicePayment({
+    invoice,
+    accountingMethod,
+    entityType,
+    companyOreRounding: typeof settings?.ore_rounding === 'boolean' ? settings.ore_rounding : undefined,
+    amount,
+  })
+  if (!proposal.ok) {
+    return { error: getErrorEntry(proposal.code)!.message_sv, status: 400 }
+  }
 
   // Same booking, payment row, status update and invoice.paid event as the
   // dashboard mark-paid route.
   const result = await settleInvoicePayment(supabase, companyId, userId, {
     invoice,
-    paymentAmountInInvoiceCurrency: paymentAmount,
+    paymentAmountInInvoiceCurrency: proposal.paymentAmount,
     paymentDate,
-    accountingMethod: settings?.accounting_method || 'accrual',
-    entityType: (settings?.entity_type as EntityType) || 'enskild_firma',
+    accountingMethod,
+    entityType,
+    customLines: proposal.lines,
   })
 
   if (!result.ok) {
@@ -1771,7 +1791,7 @@ async function commitMarkInvoicePaid(
           status: 409,
         }
       default:
-        // credit notes are refused above; the rest need custom lines
+        // unbalanced lines, no fiscal period for the payment date
         return { error: getErrorEntry(result.code)?.message_sv ?? result.code, status: 400 }
     }
   }

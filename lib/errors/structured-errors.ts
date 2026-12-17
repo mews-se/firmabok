@@ -687,6 +687,13 @@ const INVOICE: Record<string, StructuredErrorEntry> = {
     message_en:
       'The invoice has a credit note, even if only a draft, so it cannot be marked as paid. Cancel the credit note first if the payment is to be registered.',
   },
+  INVOICE_PAID_AMOUNT_UNSUPPORTED: {
+    httpStatus: 400,
+    message_sv:
+      'Ett eget belopp går bara att ange för fakturor i svenska kronor utan ROT/RUT-avdrag. Registrera hela det återstående beloppet, eller bokför betalningen manuellt som verifikation och koppla den till fakturan.',
+    message_en:
+      'A custom amount can only be given for SEK invoices without a ROT/RUT deduction. Register the whole remaining amount, or book the payment manually as a journal entry and link it to the invoice.',
+  },
   INVOICE_PAID_LINES_UNBALANCED: {
     httpStatus: 400,
     message_sv: 'Verifikationsraderna är inte balanserade (debet ≠ kredit).',

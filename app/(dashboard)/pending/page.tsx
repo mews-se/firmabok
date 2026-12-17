@@ -29,6 +29,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/components/ui/use-toast'
 import { cn, formatCurrency, formatDate } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/errors/get-error-message'
+import { approvalError } from '@/lib/pending-operations/approval-error'
 import {
   ClipboardCheck,
   Bot,
@@ -1146,6 +1147,7 @@ export default function PendingOperationsPage() {
               if (op.status !== 'pending') {
                 // Historik row (concept k-row): status chip + text + sub line.
                 const resolvedAt = op.resolved_at ?? op.created_at
+                const failedWith = approvalError(op)
                 const sub = [
                   formatRelativeTime(resolvedAt),
                   operationLabel(op.operation_type, t),
@@ -1197,7 +1199,9 @@ export default function PendingOperationsPage() {
                           ? t('badge_approved')
                           : op.status === 'failed_partial'
                             ? t('badge_failed_partial')
-                            : t('badge_rejected')}
+                            : failedWith !== null
+                              ? t('badge_failed')
+                              : t('badge_rejected')}
                     </Badge>
                     <div className="min-w-0 flex-1">
                       <div className="text-[13.5px] leading-snug">{op.title}</div>
@@ -1206,6 +1210,7 @@ export default function PendingOperationsPage() {
                         {op.status === 'rejected' && op.rejection_reason
                           ? ` · ${t('history_reason', { reason: op.rejection_reason })}`
                           : ''}
+                        {failedWith !== null ? ` · ${t('history_error', { error: failedWith })}` : ''}
                       </div>
                       {op.status === 'failed_partial' && (
                         <p className="mt-1 text-xs text-muted-foreground">

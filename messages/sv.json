@@ -219,6 +219,7 @@
     "badge_high_risk": "Hög risk",
     "badge_approved": "Godkänd",
     "badge_rejected": "Avvisad",
+    "badge_failed": "Misslyckades",
     "empty_pending_title": "Allt klart.",
     "empty_pending_description": "Inget väntar på din granskning. När en operation kräver godkännande visas den här.",
     "empty_finished_description": "Operationer du har godkänt eller avvisat visas här.",
@@ -275,7 +276,8 @@
     "tab_history": "Historik",
     "details_btn": "Visa detaljer",
     "empty_history_title": "Ingen historik ännu",
-    "history_reason": "orsak: \"{reason}\""
+    "history_reason": "orsak: \"{reason}\"",
+    "history_error": "fel: {error}"
   },
   "deadlines": {
     "title": "Viktiga datum",

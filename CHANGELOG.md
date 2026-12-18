@@ -4,6 +4,26 @@ Alla märkbara ändringar i Firmabok, nyaste först. Versionerna följer
 taggarna i det här repot; varje version publiceras som containerimage på
 `ghcr.io/mews-se/firmabok`.
 
+## 5.3.1 — 2026-12-18
+
+En rättning i exporterna och en säkerhetsuppdatering. Inga
+databasmigrationer; `.env` och volymerna lämnas orörda.
+
+Rättat:
+
+- Exporten av kunder och leverantörer sorterade bara på namn. Ett register
+  med fler än 1 000 poster hämtas i sidor, och två poster med samma namn
+  kunde då byta plats mellan två hämtningar, så att en post kom med två
+  gånger och en annan saknades. Exporten sorterar nu också på id.
+
+Beroenden:
+
+- semver uppdateras från 6.3.1 till 6.3.2, och kopian som följer med
+  sharp från 7.8.5 till 7.8.6. Båda rättar en sårbarhet med medelhög
+  allvarlighetsgrad (GHSA-rfgr-cjwv-66j6): ett konstruerat
+  versionsintervall på tiotusentals tecken kunde ta flera sekunder att
+  tolka. Appens egen kod använder inte semver.
+
 ## 5.3.0 — 2026-12-18
 
 MCP-verktygen för betalningar bokför nu som webben. Inga

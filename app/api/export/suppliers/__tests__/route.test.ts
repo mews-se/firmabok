@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as XLSX from 'xlsx'
 import { createMockRequest, parseJsonResponse, createQueuedMockSupabase } from '@/tests/helpers'
 
-const { supabase: mockSupabase, enqueue, reset } = createQueuedMockSupabase()
+const { supabase: mockSupabase, enqueue, reset, findCalls } = createQueuedMockSupabase()
 
 vi.mock('@/lib/supabase/server', () => ({
   createClient: () => Promise.resolve(mockSupabase),
@@ -53,6 +53,17 @@ beforeEach(() => {
 })
 
 describe('GET /api/export/suppliers', () => {
+  it('pages the register in a stable order', async () => {
+    enqueue({ data: { company_name: 'Acme AB' } })
+    await GET(createMockRequest('/api/export/suppliers'), { params: Promise.resolve({}) })
+    const queryFn = mockFetchAllRows.mock.calls[0][0] as (r: { from: number; to: number }) => unknown
+    queryFn({ from: 0, to: 999 })
+    expect(findCalls('suppliers', 'order')).toEqual([
+      ['name', { ascending: true }],
+      ['id', { ascending: true }],
+    ])
+  })
+
   it('returns 401 when unauthenticated', async () => {
     mockSupabase.auth.getUser.mockResolvedValue({ data: { user: null } })
     const res = await GET(createMockRequest('/api/export/suppliers'))

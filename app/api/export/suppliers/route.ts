@@ -33,6 +33,8 @@ export const GET = withRouteContext(
           .select('*')
           .eq('company_id', companyId)
           .order('name', { ascending: true })
+          // names repeat, and .range() paging needs a unique tiebreaker
+          .order('id', { ascending: true })
           .range(from, to),
       )) as unknown as Supplier[]
 

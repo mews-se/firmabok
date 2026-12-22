@@ -4,6 +4,31 @@ Alla märkbara ändringar i Firmabok, nyaste först. Versionerna följer
 taggarna i det här repot; varje version publiceras som containerimage på
 `ghcr.io/mews-se/firmabok`.
 
+## 5.3.2 — 2026-12-23
+
+Två säkerhetsuppdateringar och rättad dokumentation. Inga
+databasmigrationer; `.env` och volymerna lämnas orörda.
+
+Rättat:
+
+- Backupkommandot i SELF-HOSTING tog inte med databasens egna
+  inställningar (`search_path`), så de saknades i en återställd databas.
+  Kommandot har nu `--clean --if-exists --create`, och ett nytt avsnitt
+  beskriver återställningen steg för steg. Ta en ny backup med det nya
+  kommandot.
+
+Beroenden:
+
+- es-toolkit, som följer med diagrambiblioteket recharts, uppdateras från
+  1.44.0 till 1.54.0. Det rättar en allvarlig sårbarhet
+  (GHSA-mc5p-3gj7-h877): funktionen `template` kompilerade värden ur sina
+  inställningar till kod utan att kontrollera dem. Varken recharts eller
+  appens egen kod använder den funktionen.
+- postcss-selector-parser uppdateras från 7.1.6 till 7.2.1. Det rättar en
+  sårbarhet med medelhög allvarlighetsgrad (GHSA-67xj-gfww-g738): en
+  konstruerad CSS-selektor på tiotusentals tecken kunde ta flera sekunder
+  att tolka. Paketet används bara när appens CSS byggs.
+
 ## 5.3.1 — 2026-12-18
 
 En rättning i exporterna och en säkerhetsuppdatering. Inga

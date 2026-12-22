@@ -110,11 +110,13 @@ jobs:
           # OCI attestations, queryable via `docker buildx imagetools inspect`.
           provenance: mode=max
           sbom: true
-          # Scheduled rebuilds exist to refresh OS packages inside otherwise
-          # unchanged layers, which a cache hit would defeat: bypass the cache
-          # on schedule so `apk upgrade` actually runs against today's Alpine.
-          # The refreshed layers then repopulate the cache via cache-to below.
-          no-cache: ${{ github.event_name == 'schedule' }}
+          # Scheduled and manual rebuilds exist to refresh OS packages inside
+          # otherwise unchanged layers, which a cache hit would defeat: bypass
+          # the cache for them so `apk upgrade` actually runs against today's
+          # Alpine. A manual run is how a red image scan is cleared between
+          # monthly rebuilds. The refreshed layers then repopulate the cache
+          # via cache-to below.
+          no-cache: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
           # push-by-digest publishes without a tag; `merge` collects the digests
           # and builds the tag list from them. name-canonical records the
           # repository name in the config so the merged manifest resolves.

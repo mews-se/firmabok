@@ -78,6 +78,6 @@
   "overrides": {
     "sharp": "^0.35.5",
     "postcss": "^8.5.18",
-    "postcss-selector-parser": "^7.1.6"
+    "postcss-selector-parser": "^7.2.1"
   }
 }

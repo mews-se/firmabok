@@ -84,8 +84,12 @@ om. Inget annat behöver skötas.
 De namngivna volymerna är inte kopierbara, så ta backuper logiskt:
 
 ```bash
-docker exec firmabok-db-1 pg_dump -U postgres -d postgres | gzip > firmabok-$(date +%F).sql.gz
+docker exec firmabok-db-1 pg_dump -U postgres --clean --if-exists --create -d postgres | gzip > firmabok-$(date +%F).sql.gz
 ```
+
+`--create` behövs för att databasens egna inställningar (`search_path`)
+ska komma med. Utan den går dumpen inte att återställa enligt stegen
+nedan.
 
 Överför den filen till någon lokal lagringsplats, gärna schemalagt. Som ett portabelt,
 leverantörsneutralt lager ovanpå: exportera varje räkenskapsår som SIE
@@ -99,6 +103,32 @@ docker run --rm -v firmabok_storage_data:/data -v "$PWD":/out alpine tar czf /ou
 
 Spara också `.env` på samma ställe. Utan `PERSONNUMMER_ENCRYPTION_KEY`
 går de krypterade personnumren i en återställd databas inte att läsa.
+
+### Återställa
+
+Klona repot på den nya servern och lägg tillbaka den sparade `.env` i
+utcheckningen. Har servern fått en ny adress ändrar du `DOMAIN`, resten
+ska vara orört. Återställer du på en server där stacken redan körs,
+stoppa den först med `docker compose down`; databasen som ligger där
+ersätts av den i dumpen.
+
+Starta bara databasen och läs in dumpen. Inget annat får vara anslutet,
+eftersom databasen tas bort och skapas på nytt:
+
+```bash
+docker compose up -d --wait db
+gunzip -c firmabok-2026-12-22.sql.gz | docker compose exec -T db psql -q -U postgres -d template1 -v ON_ERROR_STOP=1
+```
+
+Starta sedan resten och packa upp dokumenten:
+
+```bash
+docker compose up -d
+docker compose exec -T app tar -xzf - -C /var/lib/firmabok-storage < firmabok-documents.tgz
+```
+
+Logga in och öppna ett verifikat med underlag för att se att både
+databasen och dokumenten kom med.
 
 ## Bygga från källa
 

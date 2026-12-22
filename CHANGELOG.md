@@ -6,7 +6,7 @@ taggarna i det här repot; varje version publiceras som containerimage på
 
 ## 5.3.2 — 2026-12-23
 
-Två säkerhetsuppdateringar och rättad dokumentation. Inga
+Tre säkerhetsuppdateringar och rättad dokumentation. Inga
 databasmigrationer; `.env` och volymerna lämnas orörda.
 
 Rättat:
@@ -28,6 +28,9 @@ Beroenden:
   sårbarhet med medelhög allvarlighetsgrad (GHSA-67xj-gfww-g738): en
   konstruerad CSS-selektor på tiotusentals tecken kunde ta flera sekunder
   att tolka. Paketet används bara när appens CSS byggs.
+- busybox i imagen uppdateras från 1.37.0-r32 till 1.37.0-r35. Det rättar
+  två allvarliga sårbarheter, en i skalet (CVE-2026-38754) och en i wget
+  (CVE-2026-124747).
 
 ## 5.3.1 — 2026-12-18
 

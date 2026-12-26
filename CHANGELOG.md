@@ -4,6 +4,20 @@ Alla märkbara ändringar i Firmabok, nyaste först. Versionerna följer
 taggarna i det här repot; varje version publiceras som containerimage på
 `ghcr.io/mews-se/firmabok`.
 
+## 5.3.4 — 2026-12-26
+
+Rättar en minnesläcka i appen. Inga databasmigrationer; `.env` och
+volymerna lämnas orörda.
+
+Rättat:
+
+- Appen tog mer och mer minne tills det tog slut, även när ingen använde
+  den. Då avbröts det som pågick och Docker startade om den. Med
+  standardinställningarna hände det efter ungefär tre och ett halvt dygn.
+  Orsaken var en timer som startades vid varje hälsokontroll, vid varje
+  MCP-anrop och i tre av de dagliga jobben, och som aldrig stängdes av.
+  Bokföringen har inte påverkats.
+
 ## 5.3.3 — 2026-12-26
 
 Tre rättningar i NE-bilagan och dess SRU-fil. En databasmigration byter

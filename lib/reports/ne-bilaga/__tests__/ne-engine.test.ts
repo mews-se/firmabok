@@ -5,8 +5,12 @@ import { BAS_REFERENCE } from '@/lib/bookkeeping/bas-data'
 /**
  * The ruta an account lands in for a debit (kostnad) or credit (intäkt) balance
  */
-function findRutaForAccount(accountNumber: string, side: 'debit' | 'credit' = 'credit'): string | null {
-  return findNEMapping(accountNumber, side === 'credit' ? -1 : 1)?.ruta ?? null
+function findRutaForAccount(
+  accountNumber: string,
+  side: 'debit' | 'credit' = 'credit',
+  hasTaxableRate = false,
+): string | null {
+  return findNEMapping(accountNumber, side === 'credit' ? -1 : 1, hasTaxableRate)?.ruta ?? null
 }
 
 describe('NE Account Mappings', () => {
@@ -19,6 +23,18 @@ describe('NE Account Mappings', () => {
 
     it('excludes 3100 (momsfria intäkter)', () => {
       expect(findRutaForAccount('3100')).not.toBe('R1')
+    })
+
+    it('keeps export and EU sales, which carry no moms but belong to a momspliktig verksamhet', () => {
+      expect(findRutaForAccount('3105')).toBe('R1')
+      expect(findRutaForAccount('3108')).toBe('R1')
+      expect(findRutaForAccount('3305')).toBe('R1')
+      expect(findRutaForAccount('3308')).toBe('R1')
+    })
+
+    it('includes momspliktiga hyresintäkter (3913 and 3914)', () => {
+      expect(findRutaForAccount('3913')).toBe('R1')
+      expect(findRutaForAccount('3914')).toBe('R1')
     })
 
     it('includes 3200 (Försäljning VMB och omvänd moms)', () => {
@@ -50,6 +66,11 @@ describe('NE Account Mappings', () => {
   describe('R2 - Momsfria intäkter', () => {
     it('includes 3100', () => {
       expect(findRutaForAccount('3100')).toBe('R2')
+    })
+
+    it('includes 3004 (Försäljning inom Sverige, momsfri) and 3404 (Egna uttag, momsfria)', () => {
+      expect(findRutaForAccount('3004')).toBe('R2')
+      expect(findRutaForAccount('3404')).toBe('R2')
     })
 
     it('includes 3900 (Övriga rörelseintäkter)', () => {
@@ -215,6 +236,19 @@ describe('NE Account Mappings', () => {
     it('leaves koncernbidrag and the result account outside every ruta', () => {
       expect(findRutaForAccount('8820')).toBeNull()
       expect(findRutaForAccount('8999')).toBeNull()
+    })
+  })
+
+  describe('an account with a momssats of its own', () => {
+    it('moves from R2 to R1', () => {
+      for (const account of ['3004', '3100', '3404', '3911', '3990']) {
+        expect(findRutaForAccount(account, 'credit', true), account).toBe('R1')
+      }
+    })
+
+    it('stays where it is in the other rutor', () => {
+      expect(findRutaForAccount('3001', 'credit', true)).toBe('R1')
+      expect(findRutaForAccount('3800', 'credit', true)).toBe('R4')
     })
   })
 

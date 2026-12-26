@@ -1,7 +1,7 @@
 // NE-bilaga rutor (NE appendix boxes)
 export interface NEDeclarationRutor {
-  R1: number   // Momspliktiga intäkter (3000-3799 excl 3100)
-  R2: number   // Momsfria intäkter (3100, 3900-3999)
+  R1: number   // Momspliktiga intäkter (3000-3799 excl 3004, 3100, 3404; 3913-3914)
+  R2: number   // Momsfria intäkter (3004, 3100, 3404, 3900-3999 excl 3913-3914)
   R3: number   // Bil- och bostadsförmån (no BAS account)
   R4: number   // Ränteintäkter m.m. (38xx, financial income in 80xx-88xx)
   R5: number   // Varor, material och tjänster (4000-4999)

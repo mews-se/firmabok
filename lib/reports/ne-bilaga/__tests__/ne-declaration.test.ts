@@ -43,7 +43,14 @@ const PRE_CLOSING_ROWS: TrialBalanceRow[] = [
   row('6110', 'Kontorsmateriel', 30_000),
 ]
 
-function makeSupabase() {
+interface RevenueAccount {
+  account_number: string
+  default_vat_rate: number | string | null
+}
+
+function makeSupabase(
+  revenueAccounts: { data: RevenueAccount[] | null; error: { message: string } | null } = { data: [], error: null },
+) {
   return {
     from: (table: string) => {
       if (table === 'fiscal_periods') {
@@ -86,6 +93,15 @@ function makeSupabase() {
             }),
           }),
         }
+      }
+      if (table === 'chart_of_accounts') {
+        const query = {
+          select: () => query,
+          eq: () => query,
+          order: () => query,
+          range: async () => revenueAccounts,
+        }
+        return query
       }
       throw new Error(`unexpected table ${table}`)
     },
@@ -154,6 +170,64 @@ describe('generateNEDeclaration: R11 is the booked result', () => {
     expect(result.rutor.R11).toBe(276_167)
     expect(result.breakdown.R6.accounts.map((a) => a.accountNumber)).toEqual(['5010', '6991', '6992'])
     expect(result.warnings.some((w) => w.startsWith('Konto '))).toBe(false)
+  })
+})
+
+describe('generateNEDeclaration: R1 and R2', () => {
+  beforeEach(() => {
+    vi.mocked(generateTrialBalance).mockResolvedValue({
+      rows: [
+        row('3001', 'Försäljning', -400_000),
+        row('3004', 'Försäljning inom Sverige, momsfri', -50_000),
+        row('3740', 'Öres- och kronutjämning', -3),
+        row('3911', 'Hyresintäkter', -12_000),
+        row('3990', 'Övriga ersättningar', -8_000),
+      ],
+      totalDebit: 0,
+      totalCredit: 0,
+      isBalanced: true,
+    })
+  })
+
+  it('puts momsfri försäljning on 3004 in R2', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const result = await generateNEDeclaration(makeSupabase() as any, COMPANY_ID, PERIOD_ID)
+
+    expect(result.rutor.R1).toBe(400_003)
+    expect(result.rutor.R2).toBe(70_000)
+    expect(result.rutor.R11).toBe(470_003)
+    expect(result.breakdown.R2.accounts.map((a) => a.accountNumber)).toEqual(['3004', '3911', '3990'])
+  })
+
+  it('moves an account with a momssats to R1 and lets 0 % and no sats follow the number', async () => {
+    const supabase = makeSupabase({
+      data: [
+        { account_number: '3001', default_vat_rate: 0.25 },
+        { account_number: '3004', default_vat_rate: null },
+        // 0 % is also export and omvänd moms, so it does not say momsfri
+        { account_number: '3740', default_vat_rate: 0 },
+        { account_number: '3911', default_vat_rate: '0.25' },
+        { account_number: '3990', default_vat_rate: 0 },
+      ],
+      error: null,
+    })
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const result = await generateNEDeclaration(supabase as any, COMPANY_ID, PERIOD_ID)
+
+    expect(result.rutor.R1).toBe(412_003)
+    expect(result.rutor.R2).toBe(58_000)
+    expect(result.rutor.R11).toBe(470_003)
+    expect(result.breakdown.R1.accounts.map((a) => a.accountNumber)).toEqual(['3001', '3740', '3911'])
+  })
+
+  it('fails instead of guessing when the accounts cannot be read', async () => {
+    const supabase = makeSupabase({ data: null, error: { message: 'connection lost' } })
+
+    await expect(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      generateNEDeclaration(supabase as any, COMPANY_ID, PERIOD_ID),
+    ).rejects.toThrow('connection lost')
   })
 })
 

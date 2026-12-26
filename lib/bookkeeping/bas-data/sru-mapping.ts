@@ -6,8 +6,8 @@
  * kopplingstabell NE_EJ_K1 (bas.se/kontoplaner/sru), the same table the NE
  * engine maps by; field codes are Skatteverket's (NE_SKV2161, 2026P4).
  *
- * BAS lets 30xx-37xx and 39xx go to R1 or R2 by the VAT on the account; like
- * the NE engine, 3100 and 39xx count as momsfria here. Groups that BAS marks
+ * BAS lets 30xx-37xx and 39xx go to R1 or R2 by the VAT on the account; the
+ * split here is the NE engine's split by account number. Groups that BAS marks
  * (+) or (-) go to R4 or R8 by sign. SIE allows only one of the two codes on
  * such an account (the receiving program moves the amount by sign), so the
  * account's normal balance picks it.
@@ -93,13 +93,22 @@ const NE_SRU_RANGES: Array<{ code: string; ranges: SRURange[] }> = [
     ],
   },
   // R1 Försäljning och utfört arbete samt övriga momspliktiga intäkter
-  { code: '7400', ranges: [{ start: '3000', end: '3799', exclude: ['3100'] }] },
+  {
+    code: '7400',
+    ranges: [
+      { start: '3000', end: '3799', exclude: ['3004', '3100', '3404'] },
+      { start: '3913', end: '3914' },
+    ],
+  },
   // R2 Momsfria intäkter
   {
     code: '7401',
     ranges: [
+      { start: '3004', end: '3004' },
       { start: '3100', end: '3100' },
-      { start: '3900', end: '3999' },
+      { start: '3404', end: '3404' },
+      { start: '3900', end: '3912' },
+      { start: '3915', end: '3999' },
     ],
   },
   // R4 Ränteintäkter m.m.

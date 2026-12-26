@@ -33,7 +33,10 @@ function useRows(rowsFor: (closingEntry: string | undefined) => Row[]) {
   ) => ({ rows: rowsFor(options?.closingEntry) })) as never)
 }
 
-/** Table-routed mock: the fiscal period row and the company_settings row the NE engine reads. */
+/**
+ * Table-routed mock: the fiscal period row and the company_settings row the NE
+ * engine reads, and a chart without revenue accounts.
+ */
 function makeSupabase() {
   const rows: Record<string, unknown> = {
     fiscal_periods: { ...PERIOD, is_closed: false },
@@ -41,7 +44,8 @@ function makeSupabase() {
   }
   const from = vi.fn((table: string) => {
     const chain: Record<string, unknown> = {}
-    for (const name of ['select', 'eq']) chain[name] = () => chain
+    for (const name of ['select', 'eq', 'order']) chain[name] = () => chain
+    chain.range = async () => ({ data: [], error: null })
     chain.single = async () => ({ data: rows[table] ?? null, error: null })
     chain.maybeSingle = chain.single
     return chain

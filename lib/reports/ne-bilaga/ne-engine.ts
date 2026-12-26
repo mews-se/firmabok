@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { generateTrialBalance } from '@/lib/reports/trial-balance'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 import { formatCurrency } from '@/lib/utils'
 import type { FiscalPeriod } from '@/types'
 import type {
@@ -16,8 +17,8 @@ import type {
  *
  * The ranges follow BAS-kontogruppen's kopplingstabell NE_EJ_K1
  * (bas.se/kontoplaner/sru), which covers every result account:
- * R1:  Momspliktiga intäkter (3000-3799 excl 3100)
- * R2:  Momsfria intäkter (3100, 3900-3999)
+ * R1:  Momspliktiga intäkter (3000-3799 excl 3004, 3100 and 3404; 3913-3914)
+ * R2:  Momsfria intäkter (3004, 3100, 3404, 3900-3999 excl 3913-3914)
  * R3:  Bil- och bostadsförmån: no BAS account, entered by hand
  * R4:  Ränteintäkter m.m. (38xx and the financial income groups in 80xx-88xx)
  * R5:  Varor, material och tjänster (4000-4999)
@@ -29,9 +30,12 @@ import type {
  *      (771x, 773x, 776x, 778x, 781x, 783x, 885x)
  * R11: Bokfört resultat (calculated)
  *
- * BAS splits 30xx-37xx and 39xx between R1 and R2 by the VAT on each account;
- * 3100 and 39xx count as momsfria here. Groups that BAS marks (+) or (-) go to
- * R4 when they hold an intäkt and to R8 when they hold a kostnad.
+ * BAS splits 30xx-37xx and 39xx between R1 and R2 by the VAT on each account.
+ * The ranges below are that split by account number, and an R2 account the
+ * company has given a "Standard moms" of 25, 12 or 6 % goes to R1 instead. 0 %
+ * decides nothing: export and omvänd moms have it too, and Skatteverket puts
+ * those in R1. Groups that BAS marks (+) or (-) go to R4 when they hold an
+ * intäkt and to R8 when they hold a kostnad.
  *
  * On page 2, R12 carries R11 over, R13 adds back the costs booked on
  * NE_NON_DEDUCTIBLE_ACCOUNTS and R14 takes out the income booked on
@@ -72,7 +76,8 @@ export const NE_ACCOUNT_MAPPINGS: NEAccountMapping[] = [
     ruta: 'R1',
     description: 'Försäljning och utfört arbete samt övriga momspliktiga intäkter',
     accountRanges: [
-      { start: '3000', end: '3799', exclude: ['3100'] },
+      { start: '3000', end: '3799', exclude: ['3004', '3100', '3404'] },
+      { start: '3913', end: '3914' }, // Momspliktiga hyresintäkter
     ],
     isExpense: false,
   },
@@ -80,8 +85,11 @@ export const NE_ACCOUNT_MAPPINGS: NEAccountMapping[] = [
     ruta: 'R2',
     description: 'Momsfria intäkter',
     accountRanges: [
+      { start: '3004', end: '3004' }, // Försäljning inom Sverige, momsfri
       { start: '3100', end: '3100' },
-      { start: '3900', end: '3999' },
+      { start: '3404', end: '3404' }, // Egna uttag, momsfria
+      { start: '3900', end: '3912' },
+      { start: '3915', end: '3999' },
     ],
     isExpense: false,
   },
@@ -217,10 +225,36 @@ function isAccountInMapping(accountNumber: string, balance: number, mapping: NEA
 }
 
 /**
- * The mapping whose ruta an account balance belongs to, or null when no ruta takes it
+ * The mapping whose ruta an account balance belongs to, or null when no ruta takes it.
+ * hasTaxableRate is true for an account with a "Standard moms" of 25, 12 or 6 %.
  */
-export function findNEMapping(accountNumber: string, balance: number): NEAccountMapping | null {
-  return NE_ACCOUNT_MAPPINGS.find((mapping) => isAccountInMapping(accountNumber, balance, mapping)) ?? null
+export function findNEMapping(
+  accountNumber: string,
+  balance: number,
+  hasTaxableRate = false,
+): NEAccountMapping | null {
+  const mapping = NE_ACCOUNT_MAPPINGS.find((m) => isAccountInMapping(accountNumber, balance, m)) ?? null
+  if (mapping?.ruta === 'R2' && hasTaxableRate) {
+    return NE_ACCOUNT_MAPPINGS.find((m) => m.ruta === 'R1') ?? null
+  }
+  return mapping
+}
+
+/**
+ * The company's revenue accounts with a "Standard moms" of 25, 12 or 6 %
+ */
+async function fetchTaxableRevenueAccounts(supabase: SupabaseClient, companyId: string): Promise<Set<string>> {
+  const accounts = await fetchAllRows<{ account_number: string; default_vat_rate: number | string | null }>(
+    ({ from, to }) =>
+      supabase
+        .from('chart_of_accounts')
+        .select('account_number, default_vat_rate')
+        .eq('company_id', companyId)
+        .eq('account_class', 3)
+        .order('account_number', { ascending: true })
+        .range(from, to),
+  )
+  return new Set(accounts.filter((a) => Number(a.default_vat_rate) > 0).map((a) => a.account_number))
 }
 
 /**
@@ -284,6 +318,7 @@ export async function generateNEDeclaration(
   const trialBalance = await generateTrialBalance(supabase, companyId, fiscalPeriodId, {
     closingEntry: 'exclude-final',
   })
+  const taxableRevenueAccounts = await fetchTaxableRevenueAccounts(supabase, companyId)
 
   const accountNameMap = new Map<string, string>()
   const accountBalances = new Map<string, number>()
@@ -341,7 +376,7 @@ export async function generateNEDeclaration(
     // Skip zero balances
     if (Math.abs(balance) < 0.01) continue
 
-    const mapping = findNEMapping(accountNumber, balance)
+    const mapping = findNEMapping(accountNumber, balance, taxableRevenueAccounts.has(accountNumber))
     if (!mapping) {
       // classes 1-2 are the balance sheet; a result account left here is missing from R11
       if (accountNumber[0] >= '3' && accountNumber[0] <= '8') {

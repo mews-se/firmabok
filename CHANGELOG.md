@@ -4,6 +4,29 @@ Alla märkbara ändringar i Firmabok, nyaste först. Versionerna följer
 taggarna i det här repot; varje version publiceras som containerimage på
 `ghcr.io/mews-se/firmabok`.
 
+## 5.3.3 — 2026-12-26
+
+Tre rättningar i NE-bilagan och dess SRU-fil. En databasmigration byter
+SRU-koden på fyra intäktskonton i befintliga kontoplaner; `.env` och
+volymerna lämnas orörda.
+
+Rättat:
+
+- Momsfri försäljning på 3004 och momsfria uttag på 3404 hamnade i R1 i
+  stället för R2, och momspliktiga hyresintäkter på 3913 och 3914 i R2 i
+  stället för R1. Ett konto som annars hör till R2 räknas nu också till R1
+  om det har 25, 12 eller 6 % som Standard moms i kontoplanen. Det bokförda
+  resultatet (R11) påverkas inte.
+- SIE-exporten skrev SRU-koden för fel ruta på samma fyra konton.
+  Migrationen byter bara den kod som programmet själv har satt. Har du tagit
+  bort koden eller skrivit in en annan rörs den inte.
+- SRU-filen angav fel period när räkenskapsåret slutade i januari till
+  augusti. NE-bilagan lämnas alltid för P4, eftersom den hör till
+  Inkomstdeklaration 1. Kalenderår blev rätt även tidigare.
+- SRU-filen angav firmans namn i själva blanketten, där fältet är frivilligt
+  och ska innehålla namnet på den som lämnar uppgifterna. Raden är
+  borttagen. INFO.SRU är oförändrad.
+
 ## 5.3.2 — 2026-12-23
 
 Tre säkerhetsuppdateringar och rättad dokumentation. Inga

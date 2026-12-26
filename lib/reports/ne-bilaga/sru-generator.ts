@@ -51,16 +51,12 @@ const NE_SRU_FIELD_CODES: Record<keyof NEDeclarationRutor, string> = {
 }
 
 /**
- * Compute the period suffix for the blankett type string, from the month the
- * fiscal year ENDS in. Enskild firma is almost always calendar-year (-> P4).
- *   P1 = Jan-Apr, P2 = May-Aug, P4 = Sep-Dec. P3 (short first year) is handled manually.
+ * The NE goes with Inkomstdeklaration 1, which is only filed for P4. P1-P3 are
+ * for INK2, INK3 and INK4 (Skatteverket, Nyheter from beskattningsperiod 2026P4:
+ * "INK1234 bilagor" for P4, "INK234 bilagor" for the others), so the month a
+ * brutet räkenskapsår ends in does not matter here.
  */
-function computePeriodSuffix(fiscalYearEnd: string): string {
-  const endMonth = parseInt(fiscalYearEnd.substring(5, 7), 10)
-  if (endMonth >= 1 && endMonth <= 4) return 'P1'
-  if (endMonth >= 5 && endMonth <= 8) return 'P2'
-  return 'P4'
-}
+const NE_PERIOD_SUFFIX = 'P4'
 
 /** The income year (inkomstår) is the year the fiscal year ends. */
 function getIncomeYear(fiscalYearEnd: string): string {
@@ -157,10 +153,9 @@ function generateInfoSru(declaration: NEDeclaration, now: Date, identity12: stri
 function generateBlanketterSru(declaration: NEDeclaration, now: Date, identity12: string): string {
   const lines: string[] = []
   const incomeYearStr = getIncomeYear(declaration.fiscalYear.end)
-  const periodSuffix = computePeriodSuffix(declaration.fiscalYear.end)
   const taxpayerName = sanitizeString(declaration.companyInfo.companyName)
 
-  lines.push(`#BLANKETT NE-${incomeYearStr}${periodSuffix}`)
+  lines.push(`#BLANKETT NE-${incomeYearStr}${NE_PERIOD_SUFFIX}`)
   lines.push(`#IDENTITET ${identity12} ${formatDate(now)} ${formatTime(now)}`)
   lines.push(`#NAMN ${taxpayerName}`)
 

@@ -88,6 +88,16 @@ describe('NE-bilaga SRU generator', () => {
       expect(blanketterSru).toContain('#FIL_SLUT')
     })
 
+    it.each([
+      ['2025-01-01', '2025-12-31', 'NE-2025P4'],
+      ['2025-05-01', '2026-04-30', 'NE-2026P4'],
+      ['2026-01-01', '2026-06-30', 'NE-2026P4'],
+      ['2025-09-01', '2026-08-31', 'NE-2026P4'],
+    ])('files a fiscal year %s to %s as %s', (start, end, blankett) => {
+      const { blanketterSru } = generateNESRUSubmission(makeDeclaration({ fiscalYear: { start, end } }))
+      expect(blanketterSru).toContain(`#BLANKETT ${blankett}\r\n`)
+    })
+
     it('emits the fiscal-year date fields 7011/7012', () => {
       const { blanketterSru } = generateNESRUSubmission(makeDeclaration())
       expect(blanketterSru).toContain('#UPPGIFT 7011 20240101')

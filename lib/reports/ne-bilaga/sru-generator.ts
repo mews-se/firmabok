@@ -153,11 +153,11 @@ function generateInfoSru(declaration: NEDeclaration, now: Date, identity12: stri
 function generateBlanketterSru(declaration: NEDeclaration, now: Date, identity12: string): string {
   const lines: string[] = []
   const incomeYearStr = getIncomeYear(declaration.fiscalYear.end)
-  const taxpayerName = sanitizeString(declaration.companyInfo.companyName)
 
   lines.push(`#BLANKETT NE-${incomeYearStr}${NE_PERIOD_SUFFIX}`)
   lines.push(`#IDENTITET ${identity12} ${formatDate(now)} ${formatTime(now)}`)
-  lines.push(`#NAMN ${taxpayerName}`)
+  // No #NAMN: it is optional here and takes the name of the person filing
+  // ("Namnet på dig som lämnar uppgifterna"), and the declaration has the firm's.
 
   // Räkenskapsårets datum
   lines.push(`#UPPGIFT ${FISCAL_START_CODE} ${dateStringToSRU(declaration.fiscalYear.start)}`)
@@ -212,7 +212,6 @@ export function validateBlanketterSru(content: string): {
 
   if (!/^#BLANKETT NE-/m.test(content)) errors.push('Missing #BLANKETT NE- block')
   if (!/^#IDENTITET /m.test(content)) errors.push('Missing #IDENTITET')
-  if (!/^#NAMN /m.test(content)) errors.push('Missing #NAMN')
   // Räkenskapsårets datum are mandatory for income declarations; their absence is
   // a level-2 rejection at Skatteverket, so catch it in the pre-flight.
   if (!new RegExp(`^#UPPGIFT ${FISCAL_START_CODE} `, 'm').test(content)) {

@@ -83,9 +83,14 @@ describe('NE-bilaga SRU generator', () => {
       const { blanketterSru } = generateNESRUSubmission(makeDeclaration())
       expect(blanketterSru).toMatch(/#BLANKETT NE-2024P4/)
       expect(blanketterSru).toMatch(/#IDENTITET 199001019802 \d{8} \d{6}/)
-      expect(blanketterSru).toContain('#NAMN Östgöta Träförädling')
       expect(blanketterSru).toContain('#BLANKETTSLUT')
       expect(blanketterSru).toContain('#FIL_SLUT')
+    })
+
+    it('leaves out #NAMN, which is the name of the person and not of the firm', () => {
+      const { blanketterSru } = generateNESRUSubmission(makeDeclaration())
+      expect(blanketterSru).not.toContain('#NAMN')
+      expect(blanketterSru).not.toContain('Östgöta Träförädling')
     })
 
     it.each([

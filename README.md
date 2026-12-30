@@ -180,7 +180,7 @@ Vad MCP-verktygen inte klarar, och hur samma sak görs i webben, står i
 [docs/mcp-kanda-begransningar.md](docs/mcp-kanda-begransningar.md).
 
 Uppströms finns dessutom
-[swedish-accounting-skills](https://github.com/erp-mafia/swedish-accounting-skills):
+[accounted-skills](https://github.com/erp-mafia/accounted-skills):
 fristående Claude-skills som täcker mer än Firmabok gör (AB-bokslut,
 lön, skatteplanering) och fungerar utan någon appkoppling.
 

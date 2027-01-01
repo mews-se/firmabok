@@ -4,6 +4,24 @@ Alla märkbara ändringar i Firmabok, nyaste först. Versionerna följer
 taggarna i det här repot; varje version publiceras som containerimage på
 `ghcr.io/mews-se/firmabok`.
 
+## 5.3.5 — 2027-01-01
+
+Månadens beroendeuppdateringar från Dependabot. Inga databasmigrationer;
+`.env` och volymerna lämnas orörda.
+
+- npm-gruppen får 26 uppdateringar. Mindre versionshopp är next och
+  eslint-config-next 16.5.3, supabase-js 2.121.0, next-intl 4.17.5,
+  react-hook-form 7.94.0, js-yaml 5.6.1, lucide-react 1.96.0, eslint
+  10.17.0 och tre av Radix-paketen (dropdown-menu, select och tooltip).
+  Resten är patchversioner.
+- framer-motion uppdateras från 14 till 15. Firmabok använder det bara
+  för att dra fakturarader till en ny plats i fakturaredigeraren.
+- Imagen byggs på Node 26.15.1 i stället för 26.10.0.
+- I GitHub Actions uppdateras codeql-action till 4.39.7, setup-node till
+  7.2.0 och cosign-installer till 4.1.4.
+- README länkar till de fristående Claude-skillsen hos erp-mafia under
+  repots nya namn, accounted-skills.
+
 ## 5.3.4 — 2026-12-26
 
 Rättar en minnesläcka i appen. Inga databasmigrationer; `.env` och
